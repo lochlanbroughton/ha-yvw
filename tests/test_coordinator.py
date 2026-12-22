@@ -26,11 +26,13 @@ from custom_components.yvw.const import (
     CONF_ADDRESS,
     CONF_CATCHUP_FROM_HOUR,
     CONF_CATCHUP_HOURS,
+    CONF_COSTED_WITH,
     CONF_KEEPALIVE_MINUTES,
     CONF_METER_SERIAL,
     CONF_PROBE_ENABLED,
     CONF_PROBE_STEP_MINUTES,
     CONF_SID,
+    CONF_WATER_PRICES,
     DOMAIN,
     EVENT_AUTH_FAILED,
     EVENT_DAY_COMPLETE,
@@ -1675,3 +1677,73 @@ async def test_the_account_is_only_asked_when_the_window_comes_back_empty(
 
     assert api.accounts_asked == 0
     assert api.meters_asked == [METER]
+
+
+# --- Water costs ---------------------------------------------------------------
+
+
+async def _cost_rows(hass: HomeAssistant) -> list[dict]:
+    from homeassistant.components.recorder.statistics import statistics_during_period
+
+    await async_wait_recording_done(hass)
+    stats = await hass.async_add_executor_job(
+        statistics_during_period,
+        hass,
+        dt_util.utc_from_timestamp(0),
+        None,
+        {f"yvw:water_cost_{ACCOUNT}"},
+        "hour",
+        None,
+        {"state", "sum"},
+    )
+    return stats.get(f"yvw:water_cost_{ACCOUNT}", [])
+
+
+async def test_a_poll_costs_the_water_and_notes_the_prices_used(
+    recorder_mock: Recorder, hass: HomeAssistant
+) -> None:
+    """With no option set, the published Yarra Valley Water prices apply."""
+    coordinator = build_coordinator(hass, StubApi(day_of([100.0] * 24)))
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    rows = await _cost_rows(hass)
+    assert len(rows) == 24
+    # 20 August 2026 falls under the 2026-27 price.
+    assert rows[0]["state"] == pytest.approx(0.1 * 3.8313)
+    assert coordinator.config_entry.data[CONF_COSTED_WITH] == (
+        "2025-07-01=3.5724; 2026-07-01=3.8313"
+    )
+
+
+async def test_editing_the_prices_recosts_on_the_next_poll(
+    recorder_mock: Recorder, hass: HomeAssistant
+) -> None:
+    coordinator = build_coordinator(hass, StubApi(day_of([100.0] * 24)))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    hass.config_entries.async_update_entry(
+        coordinator.config_entry, options={CONF_WATER_PRICES: "2026-08-01=5"}
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    rows = await _cost_rows(hass)
+    assert [row["state"] for row in rows] == pytest.approx([0.5] * 24)
+    assert rows[-1]["sum"] == pytest.approx(12.0)
+    assert coordinator.config_entry.data[CONF_COSTED_WITH] == "2026-08-01=5"
+
+
+async def test_an_empty_price_list_records_no_costs(
+    recorder_mock: Recorder, hass: HomeAssistant
+) -> None:
+    coordinator = build_coordinator(
+        hass, StubApi(day_of([100.0] * 24)), options={CONF_WATER_PRICES: ""}
+    )
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert await _cost_rows(hass) == []

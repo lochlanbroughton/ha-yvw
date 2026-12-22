@@ -227,13 +227,33 @@ Use that statistic, not the sensors. The sensors exist to show you the latest
 figures at a glance; the statistic is the complete hourly history. Adding both
 would count the same water twice.
 
-The dashboard will show you water used, not what it cost. Home Assistant only
-offers a price on a source that is an entity, and these readings are long-term
-statistics written straight into the database, so the price fields in the water
-source dialog stay greyed out. Costing them means a second statistic holding the
-cost, which this integration does not write yet — see
-[issue #4](https://github.com/gheydon/ha-yvw/issues/4). The portal's own billing
-figures are not used either way.
+To see what the water cost, pick **`<your address> water cost`** under **Use a
+statistic for cost** in the same dialog. Home Assistant only offers a fixed
+price on a source that is an entity, and these readings are long-term statistics
+written straight into the database, so the integration keeps a cost statistic
+beside the consumption one, hour for hour.
+
+Each hour is costed at the price in force on its date, from the **Water prices**
+option: dated prices in dollars per kilolitre, written as `date=price` pairs
+separated by semicolons. It starts out with Yarra Valley Water's published
+residential water and sewer usage charge for up to 440 litres a day:
+
+```
+2025-07-01=3.5724; 2026-07-01=3.8313
+```
+
+Prices change each July and are usually published in June, so add the new year's
+price when it appears and it takes effect from its date. Whenever the list
+changes, the whole cost statistic is rebuilt from the stored consumption on the
+next poll, so a price entered late, or corrected, fixes every hour it covers.
+Hours before the first date are not costed, and an empty list stops recording
+costs and removes the ones recorded.
+
+Only usage is costed. The fixed service charges on the bill are not, and the
+higher-use steps are not modelled: Yarra Valley Water applies them to the
+average daily use over a whole bill, which hourly readings cannot know until the
+bill closes, so a household averaging under 440 litres a day is costed exactly.
+The portal's own billing figures are not used.
 
 ## Sensors
 

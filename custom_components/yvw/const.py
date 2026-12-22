@@ -110,6 +110,22 @@ CONF_SIGNED_IN_AT = "signed_in_at"
 CONF_INCLUDE_SESSION = "include_session_in_diagnostics"
 DEFAULT_INCLUDE_SESSION = False
 
+# The price of water, used to record a cost series beside the consumption one
+# so the Energy dashboard can show what water costs. The portal does not
+# publish a price, so it is an option: a list of dated prices in dollars per
+# kilolitre, written as "YYYY-MM-DD=price" pairs separated by semicolons. Each
+# hour is costed at the price in force on its date in Melbourne, and hours
+# before the first date are not costed. An empty list turns costs off.
+#
+# The defaults are Yarra Valley Water's residential water-and-sewer usage
+# charge, step 1 (up to 440 litres a day), for 2025-26 and 2026-27.
+CONF_WATER_PRICES = "water_prices"
+DEFAULT_WATER_PRICES = "2025-07-01=3.5724; 2026-07-01=3.8313"
+
+# The price list the cost series was last built from, kept in the entry's data
+# so a change to the option is noticed and the series rebuilt to match.
+CONF_COSTED_WITH = "costed_with"
+
 # --- Behaviour --------------------------------------------------------------
 
 # Readings for a day appear the following morning, but not at a time the portal

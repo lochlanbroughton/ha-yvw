@@ -53,12 +53,14 @@ from .const import (
     CONF_PROBE_STEP_MINUTES,
     CONF_SID,
     CONF_SIGNED_IN_AT,
+    CONF_WATER_PRICES,
     DEFAULT_ADAPTIVE_START,
     DEFAULT_CATCHUP_FROM_HOUR,
     DEFAULT_CATCHUP_HOURS,
     DEFAULT_INCLUDE_SESSION,
     DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_PROBE_STEP_MINUTES,
+    DEFAULT_WATER_PRICES,
     DOMAIN,
     MAX_KEEPALIVE_MINUTES,
     MIN_KEEPALIVE_MINUTES,
@@ -70,6 +72,7 @@ from .exceptions import (
     YvwInvalidAuth,
     YvwInvalidCode,
 )
+from .statistics import normalise_price_list, parse_price_list
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -373,7 +376,21 @@ class YvwOptionsFlow(OptionsFlow):
         """Manage the options."""
         options = self.config_entry.options
 
+        errors: dict[str, str] = {}
+        placeholders = {"findings": self._findings(), "price_problem": ""}
+
         if user_input is not None:
+            try:
+                prices = normalise_price_list(
+                    parse_price_list(user_input.get(CONF_WATER_PRICES, ""))
+                )
+            except ValueError as err:
+                errors[CONF_WATER_PRICES] = "invalid_prices"
+                placeholders["price_problem"] = str(err)
+            else:
+                user_input = {**user_input, CONF_WATER_PRICES: prices}
+
+        if user_input is not None and not errors:
             return self.async_create_entry(
                 data={
                     CONF_KEEPALIVE_MINUTES: int(user_input[CONF_KEEPALIVE_MINUTES]),
@@ -383,6 +400,7 @@ class YvwOptionsFlow(OptionsFlow):
                     CONF_CATCHUP_FROM_HOUR: int(user_input[CONF_CATCHUP_FROM_HOUR]),
                     CONF_CATCHUP_HOURS: int(user_input[CONF_CATCHUP_HOURS]),
                     CONF_ADAPTIVE_START: user_input[CONF_ADAPTIVE_START],
+                    CONF_WATER_PRICES: user_input[CONF_WATER_PRICES],
                 }
             )
 
@@ -412,6 +430,16 @@ class YvwOptionsFlow(OptionsFlow):
                     CONF_ADAPTIVE_START,
                     default=options.get(CONF_ADAPTIVE_START, DEFAULT_ADAPTIVE_START),
                 ): bool,
+                # Suggested rather than defaulted, so emptying the box empties
+                # the list instead of putting the default back.
+                vol.Optional(
+                    CONF_WATER_PRICES,
+                    description={
+                        "suggested_value": (user_input or options).get(
+                            CONF_WATER_PRICES, DEFAULT_WATER_PRICES
+                        )
+                    },
+                ): TextSelector(),
                 vol.Required(
                     CONF_KEEPALIVE_MINUTES,
                     default=options.get(CONF_KEEPALIVE_MINUTES, DEFAULT_KEEPALIVE_MINUTES),
@@ -449,7 +477,8 @@ class YvwOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=schema,
-            description_placeholders={"findings": self._findings()},
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     def _findings(self) -> str:
