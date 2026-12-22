@@ -24,17 +24,18 @@ from .const import (
     CONF_ADAPTIVE_START,
     CONF_CATCHUP_FROM_HOUR,
     CONF_CATCHUP_HOURS,
+    CONF_COSTED_WITH,
     CONF_KEEPALIVE_MINUTES,
     CONF_METER_SERIAL,
     CONF_PROBE_ENABLED,
     CONF_PROBE_STEP_MINUTES,
-    CONF_WATER_PRICE,
+    CONF_WATER_PRICES,
     DEFAULT_ADAPTIVE_START,
     DEFAULT_CATCHUP_FROM_HOUR,
     DEFAULT_CATCHUP_HOURS,
     DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_PROBE_STEP_MINUTES,
-    DEFAULT_WATER_PRICE,
+    DEFAULT_WATER_PRICES,
     DOMAIN,
     EVENT_AUTH_FAILED,
     EVENT_DAY_COMPLETE,
@@ -58,6 +59,8 @@ from .schedule_store import LearnedStart, ScheduleStore, clock
 from .statistics import (
     async_insert_cost_statistics,
     async_insert_statistics,
+    normalise_price_list,
+    parse_price_list,
     statistic_id_for,
 )
 
@@ -628,13 +631,7 @@ class YvwCoordinator(DataUpdateCoordinator[YvwData]):
         self.async_start_keepalive()
 
         added = await async_insert_statistics(self.hass, self.statistic_id, self.address, readings)
-        await async_insert_cost_statistics(
-            self.hass,
-            self.statistic_id,
-            self.address,
-            added,
-            float(self.config_entry.options.get(CONF_WATER_PRICE, DEFAULT_WATER_PRICE)),
-        )
+        await self._async_record_costs(added)
         if added:
             _LOGGER.debug("Recorded %s new hourly readings for %s", len(added), self.meter_serial)
             self._async_fire_new_readings(added)
@@ -662,6 +659,37 @@ class YvwCoordinator(DataUpdateCoordinator[YvwData]):
             self.update_interval,
         )
         return data
+
+    async def _async_record_costs(self, added: list[UsageReading]) -> None:
+        """Cost the hours just recorded, rebuilding the series if the prices changed.
+
+        The price list the series was built from is kept in the entry's data,
+        so editing the option is noticed on the next poll and every hour is
+        re-costed to match. Writing that back does not reload the entry: the
+        reload listener only acts on a change to the options.
+        """
+        text = self.config_entry.options.get(CONF_WATER_PRICES, DEFAULT_WATER_PRICES)
+        try:
+            prices = parse_price_list(text)
+        except ValueError as err:
+            # The options form refuses a list it cannot read, so this only
+            # happens to an entry edited by hand. Leave the costs as they are.
+            _LOGGER.warning("Water prices %r could not be read (%s); costs not updated", text, err)
+            return
+
+        costed_with = normalise_price_list(prices)
+        rebuild = self.config_entry.data.get(CONF_COSTED_WITH) != costed_with
+        written = await async_insert_cost_statistics(
+            self.hass, self.statistic_id, self.address, added, prices, rebuild=rebuild
+        )
+        if written:
+            _LOGGER.debug("Costed %s hours of water", written)
+        if rebuild:
+            _LOGGER.info("Water costs rebuilt from the price list: %s", costed_with or "none")
+            self.hass.config_entries.async_update_entry(
+                self.config_entry,
+                data={**self.config_entry.data, CONF_COSTED_WITH: costed_with},
+            )
 
     async def _async_follow_a_replaced_meter(
         self, start_date: date, end_date: date
