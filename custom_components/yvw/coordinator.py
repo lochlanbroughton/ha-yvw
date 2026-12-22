@@ -28,11 +28,13 @@ from .const import (
     CONF_METER_SERIAL,
     CONF_PROBE_ENABLED,
     CONF_PROBE_STEP_MINUTES,
+    CONF_WATER_PRICE,
     DEFAULT_ADAPTIVE_START,
     DEFAULT_CATCHUP_FROM_HOUR,
     DEFAULT_CATCHUP_HOURS,
     DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_PROBE_STEP_MINUTES,
+    DEFAULT_WATER_PRICE,
     DOMAIN,
     EVENT_AUTH_FAILED,
     EVENT_DAY_COMPLETE,
@@ -53,7 +55,11 @@ from .const import (
 from .exceptions import YvwAuthError, YvwError
 from .probe import ProbeState, ProbeStore
 from .schedule_store import LearnedStart, ScheduleStore, clock
-from .statistics import async_insert_statistics, statistic_id_for
+from .statistics import (
+    async_insert_cost_statistics,
+    async_insert_statistics,
+    statistic_id_for,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -622,6 +628,13 @@ class YvwCoordinator(DataUpdateCoordinator[YvwData]):
         self.async_start_keepalive()
 
         added = await async_insert_statistics(self.hass, self.statistic_id, self.address, readings)
+        await async_insert_cost_statistics(
+            self.hass,
+            self.statistic_id,
+            self.address,
+            added,
+            float(self.config_entry.options.get(CONF_WATER_PRICE, DEFAULT_WATER_PRICE)),
+        )
         if added:
             _LOGGER.debug("Recorded %s new hourly readings for %s", len(added), self.meter_serial)
             self._async_fire_new_readings(added)

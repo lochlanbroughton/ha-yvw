@@ -227,13 +227,21 @@ Use that statistic, not the sensors. The sensors exist to show you the latest
 figures at a glance; the statistic is the complete hourly history. Adding both
 would count the same water twice.
 
-The dashboard will show you water used, not what it cost. Home Assistant only
-offers a price on a source that is an entity, and these readings are long-term
-statistics written straight into the database, so the price fields in the water
-source dialog stay greyed out. Costing them means a second statistic holding the
-cost, which this integration does not write yet — see
-[issue #4](https://github.com/gheydon/ha-yvw/issues/4). The portal's own billing
-figures are not used either way.
+To see what the water cost, pick **`<your address> water cost`** under **Use a
+statistic for cost** in the same dialog. Home Assistant only offers a fixed
+price on a source that is an entity, and these readings are long-term statistics
+written straight into the database, so the integration keeps a cost statistic
+beside the consumption one, hour for hour.
+
+Each hour is costed at the **Water price per kilolitre** option, which defaults
+to Yarra Valley Water's residential water and sewer usage charge for up to 440
+litres a day from 1 July 2026 ($3.8313/kL). Change it when prices change each
+July: the new price applies to hours recorded from then on, and hours already
+costed keep theirs. The first time the cost statistic is written, any
+consumption history already stored is costed at the current price. Only usage is
+costed — the fixed service charges on the bill are not — and the higher-use
+steps are not modelled. Set the price to 0 to stop recording costs. The portal's
+own billing figures are not used.
 
 ## Sensors
 

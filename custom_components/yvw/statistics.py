@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
@@ -69,6 +69,15 @@ def statistic_id_in(data: Mapping[str, Any]) -> str:
     where it is.
     """
     return data.get(CONF_STATISTIC_ID) or statistic_id_for(data[CONF_ACCOUNT_ID])
+
+
+def cost_statistic_id_for(consumption_id: str) -> str:
+    """Return the cost series that sits beside a consumption series.
+
+    Derived from the consumption id rather than the account, so an entry that
+    kept an older serial-based series gets a cost series that matches it.
+    """
+    return consumption_id.replace(":water_consumption_", ":water_cost_", 1)
 
 
 def _metadata(statistic_id: str, address: str) -> StatisticMetaData:
@@ -148,6 +157,104 @@ async def async_insert_statistics(
     )
     async_add_external_statistics(hass, _metadata(statistic_id, address), statistics)
     return added
+
+
+def _cost_metadata(statistic_id: str, address: str, currency: str) -> StatisticMetaData:
+    return StatisticMetaData(
+        mean_type=StatisticMeanType.NONE,
+        has_sum=True,
+        name=f"{address} water cost",
+        source=DOMAIN,
+        statistic_id=statistic_id,
+        unit_class=None,
+        unit_of_measurement=currency,
+    )
+
+
+async def async_insert_cost_statistics(
+    hass: HomeAssistant,
+    consumption_id: str,
+    address: str,
+    added: list[UsageReading],
+    price_per_kl: float,
+) -> int:
+    """Record what the hours just written to consumption cost, and return how many.
+
+    The Energy dashboard can only price an external statistic through a cost
+    statistic of its own, so one is kept beside the consumption series, hour
+    for hour.
+
+    Costs are worked out from the readings themselves, not read back from the
+    consumption series: those were only just queued for the recorder and may not
+    be stored yet. The exception is the first run, when the consumption series
+    may already hold history from before costs were recorded. That history was
+    written on earlier polls, so it is safely stored, and it is costed once at
+    today's price so the cost series starts where the consumption series does.
+
+    A price change applies from the next hours written. Hours already costed
+    keep the price they were costed at, unless the portal corrects them, in
+    which case they are re-costed along with the consumption.
+    """
+    if price_per_kl <= 0:
+        return 0
+
+    cost_id = cost_statistic_id_for(consumption_id)
+    litres_by_hour: dict[float, float] = {}
+
+    last_cost = await get_instance(hass).async_add_executor_job(
+        get_last_statistics, hass, 1, cost_id, True, {"sum"}
+    )
+    last_row = last_cost[cost_id][0] if last_cost and last_cost.get(cost_id) else None
+
+    if last_row is None:
+        # Cost history starts here, so bring in what consumption already holds.
+        earliest = (min(r.start for r in added) if added else datetime.now(UTC)) - timedelta(
+            days=365 * 5
+        )
+        until = min(r.start for r in added) if added else datetime.now(UTC)
+        for row in await _async_stored_rows(hass, consumption_id, earliest, until):
+            if row.get("state") is not None:
+                litres_by_hour[row["start"]] = float(row["state"])
+    elif added:
+        # Anything consumption gained while costs were not being kept, such as
+        # while the price was set to zero, is filled in from what is stored.
+        gap_from = datetime.fromtimestamp(last_row["start"], UTC) + timedelta(hours=1)
+        gap_until = min(r.start for r in added)
+        if gap_from < gap_until:
+            for row in await _async_stored_rows(hass, consumption_id, gap_from, gap_until):
+                if row.get("state") is not None:
+                    litres_by_hour[row["start"]] = float(row["state"])
+
+    for reading in added:
+        litres_by_hour[reading.start.timestamp()] = reading.litres
+
+    if not litres_by_hour:
+        return 0
+
+    first = min(litres_by_hour)
+    if last_row is None:
+        running_sum = 0.0
+    elif first == last_row["start"] + 3600:
+        running_sum = float(last_row.get("sum") or 0.0)
+    else:
+        running_sum, _ = await _async_total_before(
+            hass, cost_id, datetime.fromtimestamp(first, UTC)
+        )
+
+    statistics: list[StatisticData] = []
+    for start in sorted(litres_by_hour):
+        cost = round(litres_by_hour[start] / 1000 * price_per_kl, 6)
+        running_sum += cost
+        statistics.append(
+            StatisticData(
+                start=datetime.fromtimestamp(start, UTC), state=cost, sum=round(running_sum, 6)
+            )
+        )
+
+    async_add_external_statistics(
+        hass, _cost_metadata(cost_id, address, hass.config.currency), statistics
+    )
+    return len(statistics)
 
 
 async def _async_stored_rows(

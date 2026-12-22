@@ -53,12 +53,14 @@ from .const import (
     CONF_PROBE_STEP_MINUTES,
     CONF_SID,
     CONF_SIGNED_IN_AT,
+    CONF_WATER_PRICE,
     DEFAULT_ADAPTIVE_START,
     DEFAULT_CATCHUP_FROM_HOUR,
     DEFAULT_CATCHUP_HOURS,
     DEFAULT_INCLUDE_SESSION,
     DEFAULT_KEEPALIVE_MINUTES,
     DEFAULT_PROBE_STEP_MINUTES,
+    DEFAULT_WATER_PRICE,
     DOMAIN,
     MAX_KEEPALIVE_MINUTES,
     MIN_KEEPALIVE_MINUTES,
@@ -383,6 +385,7 @@ class YvwOptionsFlow(OptionsFlow):
                     CONF_CATCHUP_FROM_HOUR: int(user_input[CONF_CATCHUP_FROM_HOUR]),
                     CONF_CATCHUP_HOURS: int(user_input[CONF_CATCHUP_HOURS]),
                     CONF_ADAPTIVE_START: user_input[CONF_ADAPTIVE_START],
+                    CONF_WATER_PRICE: float(user_input[CONF_WATER_PRICE]),
                 }
             )
 
@@ -412,6 +415,18 @@ class YvwOptionsFlow(OptionsFlow):
                     CONF_ADAPTIVE_START,
                     default=options.get(CONF_ADAPTIVE_START, DEFAULT_ADAPTIVE_START),
                 ): bool,
+                vol.Required(
+                    CONF_WATER_PRICE,
+                    default=options.get(CONF_WATER_PRICE, DEFAULT_WATER_PRICE),
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=50,
+                        step=0.0001,
+                        mode=NumberSelectorMode.BOX,
+                        unit_of_measurement="$/kL",
+                    )
+                ),
                 vol.Required(
                     CONF_KEEPALIVE_MINUTES,
                     default=options.get(CONF_KEEPALIVE_MINUTES, DEFAULT_KEEPALIVE_MINUTES),

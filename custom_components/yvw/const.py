@@ -110,6 +110,14 @@ CONF_SIGNED_IN_AT = "signed_in_at"
 CONF_INCLUDE_SESSION = "include_session_in_diagnostics"
 DEFAULT_INCLUDE_SESSION = False
 
+# The price of water, in dollars per kilolitre, used to record a cost series
+# beside the consumption one so the Energy dashboard can show what water costs.
+# The portal does not publish a price, so this is an option. The default is
+# Yarra Valley Water's residential water-and-sewer usage charge, step 1 (up to
+# 440 litres a day), from 1 July 2026. Zero turns the cost series off.
+CONF_WATER_PRICE = "water_price_per_kl"
+DEFAULT_WATER_PRICE = 3.8313
+
 # --- Behaviour --------------------------------------------------------------
 
 # Readings for a day appear the following morning, but not at a time the portal
